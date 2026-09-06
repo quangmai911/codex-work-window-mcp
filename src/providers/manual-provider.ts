@@ -2,7 +2,7 @@ import type { QuotaProvider } from "./quota-provider.js";
 import type { QuotaSnapshot } from "../types.js";
 
 /**
- * Safe v0.1 provider used to validate policy/orchestration without touching
+ * Safe manual provider used to validate policy/orchestration without touching
  * Codex authentication files or relying on an unstable host integration.
  *
  * Configure with:
@@ -14,7 +14,7 @@ export class ManualQuotaProvider implements QuotaProvider {
 
   async read(): Promise<QuotaSnapshot> {
     const raw = process.env.WORK_WINDOW_QUOTA_PERCENT;
-    if (!raw) throw new Error("WORK_WINDOW_QUOTA_PERCENT is required in v0.1 manual-provider mode.");
+    if (!raw) throw new Error("WORK_WINDOW_QUOTA_PERCENT is required in manual-provider mode.");
     const remainingPercent = Number(raw);
     if (!Number.isFinite(remainingPercent) || remainingPercent < 0 || remainingPercent > 100) {
       throw new Error("WORK_WINDOW_QUOTA_PERCENT must be a number between 0 and 100.");

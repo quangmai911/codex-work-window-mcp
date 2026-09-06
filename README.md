@@ -36,7 +36,7 @@ The useful abstraction is not “how much quota is left?” It is:
 **What is the largest safe piece of work that should start now, what reserve
 must remain, and exactly where should the job resume if capacity runs out?**
 
-## v0.1 tools
+## MCP tools
 
 | Tool | Purpose |
 | --- | --- |
@@ -57,15 +57,11 @@ Codex Work Window is designed around five operating concepts:
 
 ## Status
 
-`v0.1.0` is a **foundation release**, not a production quota reader.
+`v0.2.0` includes the foundation policy engine plus a read-only live Codex app-server quota provider.
 
-The policy engine, local state and MCP contract are implemented. The included
-quota provider is intentionally manual/environment-based so the orchestration
-can be tested without touching Codex credentials or depending on unstable host
-internals.
+The policy engine, local state, MCP contract and live quota provider are implemented. The manual provider remains available for CI, tests and controlled simulation without requiring Codex.
 
-The next integration milestone is a read-only `codex app-server` provider,
-implemented behind the `QuotaProvider` interface and validated on macOS first.
+The read-only `codex app-server` provider is implemented behind the `QuotaProvider` interface and has been validated on macOS.
 
 ## Requirements
 
@@ -104,10 +100,10 @@ npm run build
 Then point your MCP client to:
 
 ```text
-node /absolute/path/to/codex-work-window-mcp/dist/src/index.js
+node /absolute/path/to/codex-work-window-mcp/dist/index.js
 ```
 
-For v0.1 the process must receive `WORK_WINDOW_QUOTA_PERCENT` in its environment.
+Manual mode uses `WORK_WINDOW_QUOTA_PERCENT`; live mode uses the read-only Codex app-server provider.
 Do not present manual-provider values as real Codex readings.
 
 ## Default policy
@@ -150,7 +146,7 @@ Before the segment ends:
 ## Safety principles
 
 - No credential collection.
-- No authentication-file reading in v0.1.
+- No direct Codex authentication-file reading.
 - No daemon or background service.
 - No automatic purchases or quota-reset purchases.
 - No destructive resume action without separate authorisation.

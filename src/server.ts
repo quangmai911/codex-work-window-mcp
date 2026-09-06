@@ -8,7 +8,7 @@ function result(value: unknown) {
 
 export function createServer(service: WorkWindowService): McpServer {
   const server = new McpServer(
-    { name: "codex-work-window-mcp", version: "0.1.0" },
+    { name: "codex-work-window-mcp", version: "0.2.0" },
     {
       instructions: [
         "Treat quota as a finite work window, not as permission to run one unbounded job.",

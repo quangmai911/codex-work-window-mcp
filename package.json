@@ -1,6 +1,6 @@
 {
   "name": "codex-work-window-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Quota-aware work-window planning, segment admission, checkpointing and resume orchestration for Codex.",
   "type": "module",
   "license": "MIT",

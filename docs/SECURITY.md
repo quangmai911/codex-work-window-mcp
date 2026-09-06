@@ -1,6 +1,6 @@
 # Security model
 
-## v0.1 guarantees
+## Security guarantees
 
 - No API keys are accepted.
 - No Codex auth files are read.

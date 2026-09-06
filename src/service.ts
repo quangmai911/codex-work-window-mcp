@@ -37,28 +37,29 @@ async resume(
 
   const snapshot = await this.provider.read();
 
-  const plan = planWorkWindow({
-    snapshot,
-    burnRatePercentPerHour: null,
-    requestedMinutes: 15,
-    jobClass: "long",
-    policy: this.policy,
-  });
+const plan = planWorkWindow({
+  snapshot,
+  burnRatePercentPerHour: null,
+  requestedMinutes: 15,
+  jobClass: "long",
+  policy: this.policy,
+});
 
-  const parked = plan.decision === "PARK" || plan.decision === "WAIT";
+const resumeAfter =
+  plan.decision === "PARK"
+    ? plan.resetAt
+    : new Date().toISOString();
 
-  return {
-    jobId,
-    checkpointCreatedAt: checkpoint.createdAt,
-    resumeAfter: parked
-      ? plan.resetAt
-      : new Date().toISOString(),
-    firstAction: checkpoint.nextSafeAction,
+return {
+  jobId,
+  checkpointCreatedAt: checkpoint.createdAt,
+  resumeAfter,
+  firstAction: checkpoint.nextSafeAction,
 
-    decision: plan.decision,
-    governingWindow: plan.governingWindow,
-    quotaRemainingPercent: plan.quotaRemainingPercent,
-    blockingReason: plan.blockingReason,
+  decision: plan.decision,
+  governingWindow: plan.governingWindow,
+  quotaRemainingPercent: plan.quotaRemainingPercent,
+  blockingReason: plan.blockingReason,
 
     stopConditions: [
       "Stop if quota plan returns PARK or WAIT.",
