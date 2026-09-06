@@ -43,3 +43,42 @@ test("burn-rate estimate is conservative", () => {
   ]);
   assert.ok(rate !== null && rate > 12);
 });
+
+test("reports the governing window when quota causes PARK", () => {
+  const plan = planWorkWindow({
+    snapshot: {
+      remainingPercent: 1,
+      resetAt: "2026-09-07T10:56:01.000Z",
+      fetchedAt: "2026-09-06T05:04:28.758Z",
+      source: "codex-app-server",
+      confidence: "high",
+      governingWindow: "secondary",
+      windows: [
+        {
+          name: "primary",
+          usedPercent: 0,
+          remainingPercent: 100,
+          windowDurationMins: 300,
+          resetAt: "2026-09-06T10:04:28.000Z",
+        },
+        {
+          name: "secondary",
+          usedPercent: 99,
+          remainingPercent: 1,
+          windowDurationMins: 10_080,
+          resetAt: "2026-09-07T10:56:01.000Z",
+        },
+      ],
+    },
+    burnRatePercentPerHour: null,
+    requestedMinutes: 30,
+    jobClass: "medium",
+    now: new Date("2026-09-06T05:04:30.000Z"),
+  });
+
+  assert.equal(plan.decision, "PARK");
+  assert.equal(plan.governingWindow, "secondary");
+  assert.match(plan.blockingReason ?? "", /7-day quota window/);
+  assert.match(plan.blockingReason ?? "", /1% remaining/);
+  assert.match(plan.blockingReason ?? "", /8% hard-stop/);
+});

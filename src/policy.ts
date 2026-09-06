@@ -2,6 +2,7 @@ import type {
   BurnRateSample,
   JobClass,
   QuotaSnapshot,
+  QuotaWindowName,
   WorkWindowPlan,
   WorkWindowPolicy,
 } from "./types.js";
@@ -22,6 +23,38 @@ function clamp(value: number, min: number, max: number): number {
 
 function minutesUntil(iso: string, now: Date): number {
   return Math.max(0, (new Date(iso).getTime() - now.getTime()) / 60_000);
+}
+
+function governingWindowName(snapshot: QuotaSnapshot): QuotaWindowName | null {
+  return snapshot.governingWindow ?? null;
+}
+
+function governingWindowLabel(snapshot: QuotaSnapshot): string {
+  const name = governingWindowName(snapshot);
+
+  if (name === null) {
+    return "quota";
+  }
+
+  const window = snapshot.windows?.find(item => item.name === name);
+
+  if (!window) {
+    return `${name} quota window`;
+  }
+
+  if (window.windowDurationMins === 300) {
+    return `${name} 5-hour quota window`;
+  }
+
+  if (window.windowDurationMins === 10_080) {
+    return `${name} 7-day quota window`;
+  }
+
+  if (window.windowDurationMins !== null) {
+    return `${name} ${window.windowDurationMins}-minute quota window`;
+  }
+
+  return `${name} quota window`;
 }
 
 export function validatePolicy(policy: WorkWindowPolicy): void {
@@ -88,24 +121,32 @@ export function planWorkWindow(input: {
       checkpointRequired: true,
       validUntil,
       resetAt: input.snapshot.resetAt,
+      governingWindow: governingWindowName(input.snapshot),
+      blockingReason: "Quota snapshot is stale and must be refreshed before admitting work.",
       rationale: ["Quota snapshot is stale; refresh before admitting new work."],
     };
   }
 
-  if (remaining <= policy.hardStopPercent) {
-    return {
-      decision: "PARK",
-      quotaRemainingPercent: remaining,
-      usableQuotaPercent: usable,
-      reservePercent: policy.reservePercent,
-      estimatedSafeMinutes: 0,
-      admittedSegmentMinutes: 0,
-      checkpointRequired: true,
-      validUntil,
-      resetAt: input.snapshot.resetAt,
-      rationale: ["Remaining quota is at or below the hard-stop threshold."],
-    };
-  }
+if (remaining <= policy.hardStopPercent) {
+  const blockingReason =
+    `${governingWindowLabel(input.snapshot)} has ${remaining}% remaining, ` +
+    `at or below the ${policy.hardStopPercent}% hard-stop threshold.`;
+
+  return {
+    decision: "PARK",
+    quotaRemainingPercent: remaining,
+    usableQuotaPercent: usable,
+    reservePercent: policy.reservePercent,
+    estimatedSafeMinutes: 0,
+    admittedSegmentMinutes: 0,
+    checkpointRequired: true,
+    validUntil,
+    resetAt: input.snapshot.resetAt,
+    governingWindow: governingWindowName(input.snapshot),
+    blockingReason,
+    rationale: [blockingReason],
+  };
+}
 
   let estimatedSafeMinutes: number | null = null;
   if (input.burnRatePercentPerHour && input.burnRatePercentPerHour > 0) {
@@ -129,25 +170,43 @@ export function planWorkWindow(input: {
   limit = Math.floor(limit * jobMultiplier[jobClass]);
 
   if (limit <= 0) {
-    return {
-      decision: "PARK",
-      quotaRemainingPercent: remaining,
-      usableQuotaPercent: usable,
-      reservePercent: policy.reservePercent,
-      estimatedSafeMinutes,
-      admittedSegmentMinutes: 0,
-      checkpointRequired: true,
-      validUntil,
-      resetAt: input.snapshot.resetAt,
-      rationale: [...rationale, "No safe segment fits inside the current capacity envelope."],
-    };
+  const blockingReason =
+    "No safe work segment fits inside the current capacity envelope.";
+
+  return {
+    decision: "PARK",
+    quotaRemainingPercent: remaining,
+    usableQuotaPercent: usable,
+    reservePercent: policy.reservePercent,
+    estimatedSafeMinutes,
+    admittedSegmentMinutes: 0,
+    checkpointRequired: true,
+    validUntil,
+    resetAt: input.snapshot.resetAt,
+    governingWindow: governingWindowName(input.snapshot),
+    blockingReason,
+    rationale: [...rationale, blockingReason],
+   };
+  }
+  
+    const decision = remaining <= policy.cautionPercent ? "CAUTION" : "OPEN";
+  const checkpointRequired = decision === "CAUTION" || jobClass === "long";
+
+  if (decision === "CAUTION") {
+    rationale.push(
+      "Quota is inside the caution band; checkpoint before substantial work.",
+    );
   }
 
-  const decision = remaining <= policy.cautionPercent ? "CAUTION" : "OPEN";
-  const checkpointRequired = decision === "CAUTION" || jobClass === "long";
-  if (decision === "CAUTION") rationale.push("Quota is inside the caution band; checkpoint before substantial work.");
-  if (jobClass === "long") rationale.push("Long jobs use a tighter admission multiplier and mandatory checkpoints.");
-  rationale.push(`Admitted ${limit} minute segment from a ${requested} minute request.`);
+  if (jobClass === "long") {
+    rationale.push(
+      "Long jobs use a tighter admission multiplier and mandatory checkpoints.",
+    );
+  }
+
+  rationale.push(
+    `Admitted ${limit} minute segment from a ${requested} minute request.`,
+  );
 
   return {
     decision,
@@ -159,6 +218,8 @@ export function planWorkWindow(input: {
     checkpointRequired,
     validUntil,
     resetAt: input.snapshot.resetAt,
+    governingWindow: governingWindowName(input.snapshot),
+    blockingReason: null,
     rationale,
   };
 }

@@ -45,6 +45,8 @@ export interface WorkWindowPlan {
   checkpointRequired: boolean;
   validUntil: string;
   resetAt: string | null;
+  governingWindow: QuotaWindowName | null;
+  blockingReason: string | null;
   rationale: string[];
 }
 
