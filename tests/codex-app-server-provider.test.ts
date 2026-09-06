@@ -28,6 +28,56 @@ test("uses the most restrictive Codex rate-limit window", () => {
   assert.equal(snapshot.remainingPercent, 1);
   assert.equal(snapshot.confidence, "high");
   assert.equal(snapshot.source, "codex-app-server");
+  assert.equal(snapshot.governingWindow, "secondary");
+  assert.equal(snapshot.windows?.length, 2);
+  assert.equal(snapshot.windows?.[0]?.remainingPercent, 100);
+  assert.equal(snapshot.windows?.[1]?.remainingPercent, 1);
+});
+
+test("uses the governing window reset rather than the earliest reset", () => {
+  const snapshot = normalizeCodexRateLimits({
+    rateLimits: {
+      limitId: "codex",
+      primary: {
+        usedPercent: 0,
+        windowDurationMins: 300,
+        resetsAt: 2_000_000_000,
+      },
+      secondary: {
+        usedPercent: 99,
+        windowDurationMins: 10_080,
+        resetsAt: 2_000_100_000,
+      },
+      rateLimitReachedType: null,
+    },
+    rateLimitsByLimitId: null,
+  });
+
+  assert.equal(snapshot.governingWindow, "secondary");
+  assert.equal(
+    snapshot.resetAt,
+    new Date(2_000_100_000 * 1000).toISOString(),
+  );
+});
+
+test("fails closed when usedPercent is outside the expected range", () => {
+  assert.throws(
+    () =>
+      normalizeCodexRateLimits({
+        rateLimits: {
+          limitId: "codex",
+          primary: {
+            usedPercent: 120,
+            windowDurationMins: 300,
+            resetsAt: null,
+          },
+          secondary: null,
+          rateLimitReachedType: null,
+        },
+        rateLimitsByLimitId: null,
+      }),
+    /usedPercent outside/,
+  );
 });
 
 test("prefers the explicit codex bucket", () => {

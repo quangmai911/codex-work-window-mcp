@@ -1,13 +1,23 @@
 export type Confidence = "low" | "medium" | "high";
 export type WindowDecision = "OPEN" | "CAUTION" | "PARK" | "WAIT";
 export type JobClass = "small" | "medium" | "long";
+export type QuotaWindowName = "primary" | "secondary";
 
+export interface QuotaWindowSnapshot {
+  name: QuotaWindowName;
+  usedPercent: number;
+  remainingPercent: number;
+  windowDurationMins: number | null;
+  resetAt: string | null;
+}
 export interface QuotaSnapshot {
   remainingPercent: number;
   resetAt: string | null;
   fetchedAt: string;
   source: string;
   confidence: Confidence;
+  governingWindow?: QuotaWindowName;
+  windows?: QuotaWindowSnapshot[];
 }
 
 export interface BurnRateSample {

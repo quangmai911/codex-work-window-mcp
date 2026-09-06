@@ -1,7 +1,11 @@
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 
-import type { QuotaSnapshot } from "../types.js";
+import type {
+  QuotaSnapshot,
+  QuotaWindowName,
+  QuotaWindowSnapshot,
+} from "../types.js";
 import type { QuotaProvider } from "./quota-provider.js";
 
 interface RateLimitWindow {
@@ -31,11 +35,17 @@ interface JsonRpcResponse {
 }
 
 function remainingPercent(window: RateLimitWindow): number {
-  if (!Number.isFinite(window.usedPercent)) {
-    throw new Error("Codex returned a non-finite usedPercent");
+  if (
+    !Number.isFinite(window.usedPercent) ||
+    window.usedPercent < 0 ||
+    window.usedPercent > 100
+  ) {
+    throw new Error(
+      "Codex returned usedPercent outside the expected 0-100 range",
+    );
   }
 
-  return Math.max(0, Math.min(100, 100 - window.usedPercent));
+  return 100 - window.usedPercent;
 }
 
 function unixSecondsToIso(value: number | null): string | null {
@@ -48,6 +58,29 @@ function unixSecondsToIso(value: number | null): string | null {
   }
 
   return new Date(value * 1000).toISOString();
+}
+
+function normalizeWindow(
+  name: QuotaWindowName,
+  window: RateLimitWindow,
+): QuotaWindowSnapshot {
+  if (
+    window.windowDurationMins !== null &&
+    (
+      !Number.isFinite(window.windowDurationMins) ||
+      window.windowDurationMins <= 0
+    )
+  ) {
+    throw new Error("Codex returned an invalid windowDurationMins value");
+  }
+
+  return {
+    name,
+    usedPercent: window.usedPercent,
+    remainingPercent: remainingPercent(window),
+    windowDurationMins: window.windowDurationMins,
+    resetAt: unixSecondsToIso(window.resetsAt),
+  };
 }
 
 function selectCodexBucket(response: RateLimitsResponse): RateLimitSnapshot {
@@ -73,42 +106,50 @@ export function normalizeCodexRateLimits(
 ): QuotaSnapshot {
   const bucket = selectCodexBucket(response);
 
-  if (bucket.rateLimitReachedType !== null) {
-    return {
-      remainingPercent: 0,
-      resetAt: earliestReset(bucket),
-      fetchedAt: fetchedAt.toISOString(),
-      source: "codex-app-server",
-      confidence: "high",
-    };
+  const windows: QuotaWindowSnapshot[] = [];
+
+  if (bucket.primary !== null) {
+    windows.push(normalizeWindow("primary", bucket.primary));
   }
 
-  const windows = [bucket.primary, bucket.secondary].filter(
-    (window): window is RateLimitWindow => window !== null,
-  );
+  if (bucket.secondary !== null) {
+    windows.push(normalizeWindow("secondary", bucket.secondary));
+  }
 
   if (windows.length === 0) {
     throw new Error("Codex returned no usable rate-limit windows");
   }
 
-  const remaining = windows.map(remainingPercent);
-  const governingRemaining = Math.min(...remaining);
+  const governing = windows.reduce((current, candidate) => {
+    if (candidate.remainingPercent < current.remainingPercent) {
+      return candidate;
+    }
+
+    if (candidate.remainingPercent > current.remainingPercent) {
+      return current;
+    }
+
+    // Equal remaining capacity: conservatively prefer the later reset.
+    const currentReset =
+      current.resetAt === null ? 0 : new Date(current.resetAt).getTime();
+
+    const candidateReset =
+      candidate.resetAt === null ? 0 : new Date(candidate.resetAt).getTime();
+
+    return candidateReset > currentReset ? candidate : current;
+  });
+
+  const limitReached = bucket.rateLimitReachedType !== null;
 
   return {
-    remainingPercent: governingRemaining,
-    resetAt: earliestReset(bucket),
+    remainingPercent: limitReached ? 0 : governing.remainingPercent,
+    resetAt: governing.resetAt,
     fetchedAt: fetchedAt.toISOString(),
     source: "codex-app-server",
     confidence: "high",
+    governingWindow: governing.name,
+    windows,
   };
-}
-
-function earliestReset(bucket: RateLimitSnapshot): string | null {
-  const resetTimes = [bucket.primary?.resetsAt, bucket.secondary?.resetsAt]
-    .filter((value): value is number => value !== null && value !== undefined)
-    .sort((a, b) => a - b);
-
-  return resetTimes.length > 0 ? unixSecondsToIso(resetTimes[0]!) : null;
 }
 
 export class CodexAppServerQuotaProvider implements QuotaProvider {
