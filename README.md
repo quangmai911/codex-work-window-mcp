@@ -75,7 +75,7 @@ implemented behind the `QuotaProvider` interface and validated on macOS first.
 ## Install for development
 
 ```bash
-npm ci
+npm install
 npm run check
 ```
 
