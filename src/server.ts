@@ -49,7 +49,21 @@ export function createServer(service: WorkWindowService): McpServer {
         riskNotes: z.array(z.string().max(2000)).max(50).optional(),
       }),
     },
-    async input => result(await service.checkpoint(input)),
+  async input => {
+  const payload = {
+    jobId: input.jobId,
+    workspaceRoot: input.workspaceRoot,
+    objective: input.objective,
+    completed: input.completed,
+    pending: input.pending,
+    nextSafeAction: input.nextSafeAction,
+    ...(input.gitStatus !== undefined ? { gitStatus: input.gitStatus } : {}),
+    ...(input.lastTest !== undefined ? { lastTest: input.lastTest } : {}),
+    ...(input.riskNotes !== undefined ? { riskNotes: input.riskNotes } : {}),
+  };
+
+  return result(await service.checkpoint(payload));
+},
   );
 
   server.registerTool(
