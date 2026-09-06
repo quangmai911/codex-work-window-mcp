@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { normalizeCodexRateLimits } from "../src/providers/codex-app-server-provider.js";
+
+test("uses the most restrictive Codex rate-limit window", () => {
+  const snapshot = normalizeCodexRateLimits(
+    {
+      rateLimits: {
+        limitId: "codex",
+        primary: {
+          usedPercent: 0,
+          windowDurationMins: 300,
+          resetsAt: 2_000_000_000,
+        },
+        secondary: {
+          usedPercent: 99,
+          windowDurationMins: 10_080,
+          resetsAt: 2_000_100_000,
+        },
+        rateLimitReachedType: null,
+      },
+      rateLimitsByLimitId: null,
+    },
+    new Date("2026-09-06T00:00:00Z"),
+  );
+
+  assert.equal(snapshot.remainingPercent, 1);
+  assert.equal(snapshot.confidence, "high");
+  assert.equal(snapshot.source, "codex-app-server");
+});
+
+test("prefers the explicit codex bucket", () => {
+  const snapshot = normalizeCodexRateLimits({
+    rateLimits: {
+      limitId: "legacy",
+      primary: {
+        usedPercent: 10,
+        windowDurationMins: 300,
+        resetsAt: null,
+      },
+      secondary: null,
+      rateLimitReachedType: null,
+    },
+    rateLimitsByLimitId: {
+      codex: {
+        limitId: "codex",
+        primary: {
+          usedPercent: 40,
+          windowDurationMins: 300,
+          resetsAt: null,
+        },
+        secondary: null,
+        rateLimitReachedType: null,
+      },
+    },
+  });
+
+  assert.equal(snapshot.remainingPercent, 60);
+});
+
+test("fails closed when no rate-limit windows exist", () => {
+  assert.throws(
+    () =>
+      normalizeCodexRateLimits({
+        rateLimits: {
+          limitId: "codex",
+          primary: null,
+          secondary: null,
+          rateLimitReachedType: null,
+        },
+        rateLimitsByLimitId: null,
+      }),
+    /no usable rate-limit windows/,
+  );
+});
+
+test("reports zero remaining when Codex says a limit is reached", () => {
+  const snapshot = normalizeCodexRateLimits({
+    rateLimits: {
+      limitId: "codex",
+      primary: {
+        usedPercent: 50,
+        windowDurationMins: 300,
+        resetsAt: null,
+      },
+      secondary: null,
+      rateLimitReachedType: "rate_limit_reached",
+    },
+    rateLimitsByLimitId: null,
+  });
+
+  assert.equal(snapshot.remainingPercent, 0);
+});
