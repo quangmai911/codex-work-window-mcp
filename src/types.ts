@@ -68,5 +68,11 @@ export interface ResumeContract {
   checkpointCreatedAt: string;
   resumeAfter: string | null;
   firstAction: string;
+
+  decision: WindowDecision;
+  governingWindow: QuotaWindowName | null;
+  quotaRemainingPercent: number;
+  blockingReason: string | null;
+
   stopConditions: string[];
 }

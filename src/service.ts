@@ -25,21 +25,46 @@ export class WorkWindowService {
     return new JsonStateStore(payload.workspaceRoot).saveCheckpoint(payload);
   }
 
-  async resume(workspaceRoot: string, jobId: string): Promise<ResumeContract | null> {
-    const checkpoint = await new JsonStateStore(workspaceRoot).getCheckpoint(jobId);
-    if (!checkpoint?.createdAt) return null;
-    const snapshot = await this.provider.read();
-    const plan = planWorkWindow({ snapshot, burnRatePercentPerHour: null, requestedMinutes: 15, jobClass: "long", policy: this.policy });
-    return {
-      jobId,
-      checkpointCreatedAt: checkpoint.createdAt,
-      resumeAfter: plan.decision === "PARK" || plan.decision === "WAIT" ? snapshot.resetAt : new Date().toISOString(),
-      firstAction: checkpoint.nextSafeAction,
-      stopConditions: [
-        "Stop if quota plan returns PARK or WAIT.",
-        "Stop before destructive or irreversible operations unless separately authorised.",
-        "Checkpoint again before leaving the admitted work segment.",
-      ],
-    };
+async resume(
+  workspaceRoot: string,
+  jobId: string,
+): Promise<ResumeContract | null> {
+  const checkpoint = await new JsonStateStore(workspaceRoot).getCheckpoint(jobId);
+
+  if (!checkpoint?.createdAt) {
+    return null;
   }
+
+  const snapshot = await this.provider.read();
+
+  const plan = planWorkWindow({
+    snapshot,
+    burnRatePercentPerHour: null,
+    requestedMinutes: 15,
+    jobClass: "long",
+    policy: this.policy,
+  });
+
+  const parked = plan.decision === "PARK" || plan.decision === "WAIT";
+
+  return {
+    jobId,
+    checkpointCreatedAt: checkpoint.createdAt,
+    resumeAfter: parked
+      ? plan.resetAt
+      : new Date().toISOString(),
+    firstAction: checkpoint.nextSafeAction,
+
+    decision: plan.decision,
+    governingWindow: plan.governingWindow,
+    quotaRemainingPercent: plan.quotaRemainingPercent,
+    blockingReason: plan.blockingReason,
+
+    stopConditions: [
+      "Stop if quota plan returns PARK or WAIT.",
+      "Stop before destructive or irreversible operations unless separately authorised.",
+      "Checkpoint again before leaving the admitted work segment.",
+    ],
+  };
+}
 }
