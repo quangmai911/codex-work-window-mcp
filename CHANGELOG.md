@@ -4,6 +4,7 @@ All notable changes to Codex Work Window MCP are documented here.
 
 ## [0.2.1] - 2026-12-16
 
+- Update the MCP server SDK to 2.5.0 and Zod to 4.6.7.
 - Protect the configured reserve even when no burn-rate estimate exists.
 - Expire plans from the observation time and cap validity at reset.
 - Return no immediate resume time for stale readings.
