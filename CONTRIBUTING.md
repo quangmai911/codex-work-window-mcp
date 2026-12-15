@@ -5,7 +5,7 @@ Keep the project small, deterministic and fail-closed.
 Before a pull request:
 
 ```bash
-npm install
+npm ci
 npm run check
 ```
 

@@ -25,47 +25,35 @@ export class WorkWindowService {
     return new JsonStateStore(payload.workspaceRoot).saveCheckpoint(payload);
   }
 
-async resume(
-  workspaceRoot: string,
-  jobId: string,
-): Promise<ResumeContract | null> {
-  const checkpoint = await new JsonStateStore(workspaceRoot).getCheckpoint(jobId);
+  async resume(workspaceRoot: string, jobId: string): Promise<ResumeContract | null> {
+    const store = new JsonStateStore(workspaceRoot);
+    const checkpoint = await store.getCheckpoint(jobId);
+    if (!checkpoint?.createdAt) return null;
 
-  if (!checkpoint?.createdAt) {
-    return null;
+    const snapshot = await this.provider.read();
+    const plan = planWorkWindow({
+      snapshot,
+      burnRatePercentPerHour: estimateBurnRate(await store.getBurnRates()),
+      requestedMinutes: 15,
+      jobClass: "long",
+      policy: this.policy,
+    });
+
+    return {
+      jobId,
+      checkpointCreatedAt: checkpoint.createdAt,
+      resumeAfter: plan.decision === "WAIT" ? null
+        : plan.decision === "PARK" ? plan.resetAt : new Date().toISOString(),
+      firstAction: checkpoint.nextSafeAction,
+      decision: plan.decision,
+      governingWindow: plan.governingWindow,
+      quotaRemainingPercent: plan.quotaRemainingPercent,
+      blockingReason: plan.blockingReason,
+      stopConditions: [
+        "Stop if quota plan returns PARK or WAIT.",
+        "Stop before destructive or irreversible operations unless separately authorised.",
+        "Checkpoint again before leaving the admitted work segment.",
+      ],
+    };
   }
-
-  const snapshot = await this.provider.read();
-
-const plan = planWorkWindow({
-  snapshot,
-  burnRatePercentPerHour: null,
-  requestedMinutes: 15,
-  jobClass: "long",
-  policy: this.policy,
-});
-
-const resumeAfter =
-  plan.decision === "PARK"
-    ? plan.resetAt
-    : new Date().toISOString();
-
-return {
-  jobId,
-  checkpointCreatedAt: checkpoint.createdAt,
-  resumeAfter,
-  firstAction: checkpoint.nextSafeAction,
-
-  decision: plan.decision,
-  governingWindow: plan.governingWindow,
-  quotaRemainingPercent: plan.quotaRemainingPercent,
-  blockingReason: plan.blockingReason,
-
-    stopConditions: [
-      "Stop if quota plan returns PARK or WAIT.",
-      "Stop before destructive or irreversible operations unless separately authorised.",
-      "Checkpoint again before leaving the admitted work segment.",
-    ],
-  };
-}
 }

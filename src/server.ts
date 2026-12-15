@@ -8,7 +8,7 @@ function result(value: unknown) {
 
 export function createServer(service: WorkWindowService): McpServer {
   const server = new McpServer(
-    { name: "codex-work-window-mcp", version: "0.2.0" },
+    { name: "codex-work-window-mcp", version: "0.2.1" },
     {
       instructions: [
         "Treat quota as a finite work window, not as permission to run one unbounded job.",
@@ -36,7 +36,7 @@ export function createServer(service: WorkWindowService): McpServer {
   server.registerTool(
     "checkpoint_save",
     {
-      description: "Save a bounded, redacted handoff state for deterministic resume.",
+      description: "Save a local plaintext handoff (omit secrets) for deterministic resume.",
       inputSchema: z.object({
         jobId: z.string().min(1).max(256),
         workspaceRoot: z.string().min(1),

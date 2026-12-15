@@ -2,6 +2,18 @@
 
 All notable changes to Codex Work Window MCP are documented here.
 
+## [0.2.1] - 2026-12-16
+
+- Protect the configured reserve even when no burn-rate estimate exists.
+- Expire plans from the observation time and cap validity at reset.
+- Return no immediate resume time for stale readings.
+- Respect Codex ordinary usage and spend controls, reject unrelated legacy
+  buckets and suppress raw app-server errors.
+- Exercise all three tools across process restarts with `npm run smoke`.
+
+Upgrade with `npm ci` and `npm run check`, then restart your MCP client.
+The v1 workspace state format remains unchanged.
+
 ## [0.2.0] - 2026-09-06
 
 ### Added

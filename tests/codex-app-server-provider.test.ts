@@ -142,3 +142,28 @@ test("reports zero remaining when Codex says a limit is reached", () => {
 
   assert.equal(snapshot.remainingPercent, 0);
 });
+
+const available = {
+  limitId: "codex",
+  primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: null },
+  secondary: null,
+  rateLimitReachedType: null,
+};
+
+test("backend permission overrides apparent capacity and supports legacy responses", () => {
+  const data = { rateLimits: available, rateLimitsByLimitId: null };
+  assert.equal(normalizeCodexRateLimits(data).remainingPercent, 90);
+  for (const ordinaryUsageAllowed of [true, false, null]) {
+    const result = normalizeCodexRateLimits({ ...data, ordinaryUsageAllowed });
+    assert.equal(result.remainingPercent, ordinaryUsageAllowed ? 90 : 0);
+  }
+  assert.equal(normalizeCodexRateLimits({
+    ...data, rateLimits: { ...available, spendControlReached: true },
+  }).remainingPercent, 0);
+});
+
+test("rejects a different product's legacy quota bucket", () => {
+  assert.throws(() => normalizeCodexRateLimits({
+    rateLimits: { ...available, limitId: "other" }, rateLimitsByLimitId: null,
+  }), /codex bucket/);
+});
