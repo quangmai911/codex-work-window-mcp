@@ -104,13 +104,20 @@ export function planWorkWindow(input: {
   const now = input.now ?? new Date();
 
   const ageSeconds = (now.getTime() - new Date(input.snapshot.fetchedAt).getTime()) / 1000;
-  const validUntil = new Date(now.getTime() + policy.snapshotMaxAgeSeconds * 1000).toISOString();
+  const reset = input.snapshot.resetAt === null ? Infinity : Date.parse(input.snapshot.resetAt);
+  if (!Number.isFinite(input.snapshot.remainingPercent)) throw new Error("Invalid quota percentage.");
+  if (Number.isNaN(reset)) throw new Error("Invalid quota reset timestamp.");
+  const stale = !Number.isFinite(ageSeconds) || ageSeconds < 0 || ageSeconds >= policy.snapshotMaxAgeSeconds;
+  const validUntil = stale ? now.toISOString() : new Date(Math.min(
+    Date.parse(input.snapshot.fetchedAt) + policy.snapshotMaxAgeSeconds * 1000,
+    reset,
+  )).toISOString();
   const remaining = clamp(input.snapshot.remainingPercent, 0, 100);
   const usable = Math.max(0, remaining - policy.reservePercent);
   const requested = clamp(input.requestedMinutes, 1, policy.planningHorizonMinutes);
   const rationale: string[] = [];
 
-  if (ageSeconds > policy.snapshotMaxAgeSeconds) {
+  if (stale) {
     return {
       decision: "WAIT",
       quotaRemainingPercent: remaining,
@@ -122,31 +129,33 @@ export function planWorkWindow(input: {
       validUntil,
       resetAt: input.snapshot.resetAt,
       governingWindow: governingWindowName(input.snapshot),
-      blockingReason: "Quota snapshot is stale and must be refreshed before admitting work.",
-      rationale: ["Quota snapshot is stale; refresh before admitting new work."],
+      blockingReason: "Quota snapshot is stale or has an invalid timestamp and must be refreshed before admitting work.",
+      rationale: ["Quota snapshot is stale or has an invalid timestamp; refresh before admitting new work."],
     };
   }
 
-if (remaining <= policy.hardStopPercent) {
-  const blockingReason =
-    `${governingWindowLabel(input.snapshot)} has ${remaining}% remaining, ` +
-    `at or below the ${policy.hardStopPercent}% hard-stop threshold.`;
+  if (usable === 0) {
+    const threshold = remaining <= policy.hardStopPercent
+      ? `${policy.hardStopPercent}% hard-stop threshold`
+      : `${policy.reservePercent}% reserve`;
+    const blockingReason =
+      `${governingWindowLabel(input.snapshot)} has ${remaining}% remaining, at or below the ${threshold}.`;
 
-  return {
-    decision: "PARK",
-    quotaRemainingPercent: remaining,
-    usableQuotaPercent: usable,
-    reservePercent: policy.reservePercent,
-    estimatedSafeMinutes: 0,
-    admittedSegmentMinutes: 0,
-    checkpointRequired: true,
-    validUntil,
-    resetAt: input.snapshot.resetAt,
-    governingWindow: governingWindowName(input.snapshot),
-    blockingReason,
-    rationale: [blockingReason],
-  };
-}
+    return {
+      decision: "PARK",
+      quotaRemainingPercent: remaining,
+      usableQuotaPercent: usable,
+      reservePercent: policy.reservePercent,
+      estimatedSafeMinutes: 0,
+      admittedSegmentMinutes: 0,
+      checkpointRequired: true,
+      validUntil,
+      resetAt: input.snapshot.resetAt,
+      governingWindow: governingWindowName(input.snapshot),
+      blockingReason,
+      rationale: [blockingReason],
+    };
+  }
 
   let estimatedSafeMinutes: number | null = null;
   if (input.burnRatePercentPerHour && input.burnRatePercentPerHour > 0) {
@@ -170,26 +179,26 @@ if (remaining <= policy.hardStopPercent) {
   limit = Math.floor(limit * jobMultiplier[jobClass]);
 
   if (limit <= 0) {
-  const blockingReason =
-    "No safe work segment fits inside the current capacity envelope.";
+    const blockingReason =
+      "No safe work segment fits inside the current capacity envelope.";
 
-  return {
-    decision: "PARK",
-    quotaRemainingPercent: remaining,
-    usableQuotaPercent: usable,
-    reservePercent: policy.reservePercent,
-    estimatedSafeMinutes,
-    admittedSegmentMinutes: 0,
-    checkpointRequired: true,
-    validUntil,
-    resetAt: input.snapshot.resetAt,
-    governingWindow: governingWindowName(input.snapshot),
-    blockingReason,
-    rationale: [...rationale, blockingReason],
-   };
+    return {
+      decision: "PARK",
+      quotaRemainingPercent: remaining,
+      usableQuotaPercent: usable,
+      reservePercent: policy.reservePercent,
+      estimatedSafeMinutes,
+      admittedSegmentMinutes: 0,
+      checkpointRequired: true,
+      validUntil,
+      resetAt: input.snapshot.resetAt,
+      governingWindow: governingWindowName(input.snapshot),
+      blockingReason,
+      rationale: [...rationale, blockingReason],
+    };
   }
-  
-    const decision = remaining <= policy.cautionPercent ? "CAUTION" : "OPEN";
+
+  const decision = remaining <= policy.cautionPercent ? "CAUTION" : "OPEN";
   const checkpointRequired = decision === "CAUTION" || jobClass === "long";
 
   if (decision === "CAUTION") {

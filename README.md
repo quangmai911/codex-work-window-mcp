@@ -1,40 +1,36 @@
 # Codex Work Window MCP
 
-**Turn quota limits into governed work windows.**
+[![CI](https://github.com/quangmai911/codex-work-window-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/quangmai911/codex-work-window-mcp/actions/workflows/ci.yml)
 
-Codex Work Window MCP treats the Codex 5-hour allowance as a capacity-planning
-constraint rather than an interruption. The server plans bounded work segments,
-keeps a reserve, requires checkpoints at the right time, and creates a precise
-resume contract for long-running jobs.
+**Save the next step before a coding session runs out of capacity.**
 
-> This project does **not** bypass, increase, spoof or manipulate Codex quota.
-> It only plans work around capacity reported by an approved quota provider.
+This local MCP server helps a coding assistant decide how much work to start,
+save a checkpoint and recover the next action in a new session. It reads Codex
+quota or uses simulated inputs. It cannot change limits, execute the next
+action or automatically restart a job.
 
-## Product idea
+## Try it without a Codex account
 
-```text
-Quota capacity
-     │
-     ▼
-Work Window
-     │
-     ├── Segment A ── checkpoint
-     ├── Segment B ── checkpoint
-     └── PARK
-           │
-         reset
-           │
-           ▼
-      Resume Contract
-           │
-           ▼
-       Segment C
+Use Git, Node.js 22.13+ and npm. From a clean directory run
+
+```sh
+git clone https://github.com/quangmai911/codex-work-window-mcp.git
+cd codex-work-window-mcp
+npm ci
+npm run check
 ```
 
-The useful abstraction is not “how much quota is left?” It is:
+The check builds the server and runs a three-session example in a temporary
+workspace. Repeat just the example with `npm run smoke` after building.
 
-**What is the largest safe piece of work that should start now, what reserve
-must remain, and exactly where should the job resume if capacity runs out?**
+| Simulated remaining quota | Result | What happens |
+| --- | --- | --- |
+| 58% | OPEN | A 60-minute catalogue task gets 10 minutes. The client saves a checkpoint. |
+| 10% | PARK | The next process finds the checkpoint and protects the 12% reserve. |
+| 55% | OPEN | A fresh process recovers “Run the import tests against the sample catalogue”. |
+
+These are synthetic readings. The demo removes its own temporary files.
+For a single planning decision, run `npm run demo` in this checkout.
 
 ## MCP tools
 
@@ -44,67 +40,54 @@ must remain, and exactly where should the job resume if capacity runs out?**
 | `checkpoint_save` | Store a concise handoff: completed, pending, risks, next safe action. |
 | `resume_contract` | Reconstruct the first safe action and stop conditions before resuming. |
 
-## Why this is different
+## Connect a client
 
-Codex Work Window is designed around five operating concepts:
+Build first with `npm run build`. For a client using JSON configuration,
+replace the path with the absolute path to your compiled file.
 
-1. **Reserve** — never plan to consume the final percentage of capacity.
-2. **Segments** — large jobs are admitted in bounded slices, not as one mega-run.
-3. **Job class** — long/high-risk jobs receive shorter admitted segments.
-4. **Checkpoint quality** — every checkpoint must name the next safe action.
-5. **Provider isolation** — Codex quota-reading logic is isolated from the planner,
-   reducing breakage if the host interface changes.
-
-## Status
-
-`v0.2.0` includes the foundation policy engine plus a read-only live Codex app-server quota provider.
-
-The policy engine, local state, MCP contract and live quota provider are implemented. The manual provider remains available for CI, tests and controlled simulation without requiring Codex.
-
-The read-only `codex app-server` provider is implemented behind the `QuotaProvider` interface and has been validated on macOS.
-
-## Requirements
-
-- Node.js 22.13+
-- npm
-
-## Install for development
-
-```bash
-npm install
-npm run check
+```json
+{
+  "mcpServers": {
+    "work-window": {
+      "command": "node",
+      "args": ["/absolute/path/to/codex-work-window-mcp/dist/index.js"],
+      "env": {
+        "CODEX_WORK_WINDOW_PROVIDER": "manual",
+        "WORK_WINDOW_QUOTA_PERCENT": "58"
+      }
+    }
+  }
+}
 ```
 
-## Run a safe local demo
+Manual mode uses the percentage you supply. To use a signed-in Codex CLI,
+put `codex` on the server's PATH, set `CODEX_WORK_WINDOW_PROVIDER` to
+`codex` and remove `WORK_WINDOW_QUOTA_PERCENT`. Restart the client.
+Verify that `window_plan` reports `snapshot.source` as `codex-app-server`.
+A read error stops planning. An explicit denial, unavailable permission
+reported as null, or a reached spend control gives zero planning capacity.
+Older responses without the permission field use the window data.
 
-```bash
-WORK_WINDOW_QUOTA_PERCENT=58 npm run demo
-```
+## Interpret the result
 
-Optional reset time:
+- **OPEN** or **CAUTION** allows at most the returned segment. Check
+  `validUntil` before starting. Save a checkpoint when requested.
+- **PARK** means stop. A reset timestamp is a hint for when to check again.
+- **WAIT** requires a fresh reading. A null `resumeAfter` gives no start time.
+- Always request a new plan before acting on a recovered checkpoint.
+  Segment lengths are estimates. With no recorded burn rates, the server
+  uses a cold-start cap. It does not yet derive rates automatically.
 
-```bash
-WORK_WINDOW_QUOTA_PERCENT=18 \
-WORK_WINDOW_RESET_AT="2026-09-06T13:00:00+08:00" \
-npm run demo
-```
+Use a trusted workspace and one writer at a time. Add `.work-window/` to
+the workspace's Git ignore list. Checkpoints are local plaintext and the
+server does not remove secrets from user input. See [security](docs/SECURITY.md).
 
-## Run as an MCP server
+## Report a test run
 
-Build first:
-
-```bash
-npm run build
-```
-
-Then point your MCP client to:
-
-```text
-node /absolute/path/to/codex-work-window-mcp/dist/index.js
-```
-
-Manual mode uses `WORK_WINDOW_QUOTA_PERCENT`; live mode uses the read-only Codex app-server provider.
-Do not present manual-provider values as real Codex readings.
+[Share a reproducible issue](https://github.com/quangmai911/codex-work-window-mcp/issues/new)
+with the OS, Node version, provider, expected behaviour and actual result.
+For live mode include the CLI version. Remove personal data, paths and tokens.
+See [contributing](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
 ## Default policy
 
@@ -121,7 +104,7 @@ snapshot TTL  90 sec
 These are conservative development defaults, not claims about OpenAI's own quota
 policy. They are user-side planning controls and can be made configurable later.
 
-## Example: long ONZKO-style implementation job
+## Example of a long WordPress task
 
 ```text
 Objective: refactor a WordPress integration module

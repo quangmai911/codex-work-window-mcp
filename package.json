@@ -1,6 +1,6 @@
 {
   "name": "codex-work-window-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Quota-aware work-window planning, segment admission, checkpointing and resume orchestration for Codex.",
   "type": "module",
   "license": "MIT",
@@ -28,14 +28,15 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test tests/**/*.test.ts",
-    "check": "npm run typecheck && npm test && npm run build",
+    "test": "node --import tsx --test \"tests/*.test.ts\"",
+    "check": "npm run typecheck && npm test && npm run build && npm run smoke",
+    "smoke": "node scripts/smoke.mjs",
     "start": "node dist/index.js",
     "demo": "node --import tsx src/demo.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.0.0",
-    "zod": "4.5.4"
+    "@modelcontextprotocol/server": "2.5.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.13.3",

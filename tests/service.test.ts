@@ -84,3 +84,21 @@ test("resume contract waits for the governing quota reset", async () => {
     });
   }
 });
+
+test("WAIT never recommends immediate resume", async t => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "stale-job-"));
+  t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
+  const service = new WorkWindowService({
+    name: "stale",
+    async read() {
+      return { ...await new ParkedQuotaProvider().read(), fetchedAt: new Date(0).toISOString() };
+    },
+  });
+  await service.checkpoint({
+    workspaceRoot, jobId: "demo", objective: "Check resume", completed: [],
+    pending: ["Run tests"], nextSafeAction: "Run npm test",
+  });
+  const contract = await service.resume(workspaceRoot, "demo");
+  assert.equal(contract?.decision, "WAIT");
+  assert.equal(contract.resumeAfter, null);
+});

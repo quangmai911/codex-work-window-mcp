@@ -18,10 +18,12 @@ interface RateLimitSnapshot {
   limitId: string | null;
   primary: RateLimitWindow | null;
   secondary: RateLimitWindow | null;
+  spendControlReached?: boolean | null;
   rateLimitReachedType: string | null;
 }
 
 interface RateLimitsResponse {
+  ordinaryUsageAllowed?: boolean | null;
   rateLimits: RateLimitSnapshot;
   rateLimitsByLimitId:
     | Record<string, RateLimitSnapshot | undefined>
@@ -92,7 +94,7 @@ function selectCodexBucket(response: RateLimitsResponse): RateLimitSnapshot {
 
   if (
     response.rateLimits.limitId === "codex" ||
-    response.rateLimitsByLimitId === null
+    (response.rateLimitsByLimitId === null && response.rateLimits.limitId === null)
   ) {
     return response.rateLimits;
   }
@@ -139,7 +141,11 @@ export function normalizeCodexRateLimits(
     return candidateReset > currentReset ? candidate : current;
   });
 
-  const limitReached = bucket.rateLimitReachedType !== null;
+  // Newer servers can withhold ordinary usage even with quota left.
+  // Older servers omit this field entirely.
+  const limitReached = bucket.rateLimitReachedType !== null ||
+    bucket.spendControlReached === true ||
+    ("ordinaryUsageAllowed" in response && response.ordinaryUsageAllowed !== true);
 
   return {
     remainingPercent: limitReached ? 0 : governing.remainingPercent,
@@ -169,12 +175,8 @@ export class CodexAppServerQuotaProvider implements QuotaProvider {
         input: child.stdout,
       });
 
-      let stderr = "";
+      child.stderr.resume();
       let settled = false;
-
-      child.stderr.on("data", chunk => {
-        stderr += chunk.toString();
-      });
 
       const finish = (
         error: Error | null,
@@ -211,6 +213,7 @@ export class CodexAppServerQuotaProvider implements QuotaProvider {
       };
 
       stdout.on("line", line => {
+        if (settled) return;
         let message: JsonRpcResponse;
 
         try {
@@ -219,16 +222,18 @@ export class CodexAppServerQuotaProvider implements QuotaProvider {
           return;
         }
 
+        if (!message || typeof message !== "object") return;
         if (message.id === 1) {
           if (message.error !== undefined) {
             complete(
               new Error(
-                `Codex app-server initialize failed: ${JSON.stringify(message.error)}`,
+                "Codex app-server initialize failed",
               ),
             );
             return;
           }
 
+          child.stdin.write(JSON.stringify({ method: "initialized" }) + "\n");
           child.stdin.write(
             JSON.stringify({
               id: 2,
@@ -243,7 +248,7 @@ export class CodexAppServerQuotaProvider implements QuotaProvider {
           if (message.error !== undefined) {
             complete(
               new Error(
-                `Codex rate-limit read failed: ${JSON.stringify(message.error)}`,
+                "Codex rate-limit read failed. Check Codex sign-in and account support.",
               ),
             );
             return;
@@ -265,16 +270,9 @@ export class CodexAppServerQuotaProvider implements QuotaProvider {
         complete(error);
       });
 
-      child.on("exit", code => {
-        if (!settled && code !== null && code !== 0) {
-          complete(
-            new Error(
-              `Codex app-server exited with code ${code}${
-                stderr ? `: ${stderr.trim()}` : ""
-              }`,
-            ),
-          );
-        }
+      child.stdin.on("error", error => complete(error));
+      child.on("close", code => {
+        if (!settled) complete(new Error(`Codex app-server closed before replying (code ${code})`));
       });
 
       child.stdin.write(
@@ -284,7 +282,7 @@ export class CodexAppServerQuotaProvider implements QuotaProvider {
           params: {
             clientInfo: {
               name: "codex-work-window-mcp",
-              version: "0.2.0",
+              version: "0.2.1",
             },
             capabilities: null,
           },

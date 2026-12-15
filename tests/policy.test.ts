@@ -82,3 +82,28 @@ test("reports the governing window when quota causes PARK", () => {
   assert.match(plan.blockingReason ?? "", /1% remaining/);
   assert.match(plan.blockingReason ?? "", /8% hard-stop/);
 });
+
+test("preserves the reserve with or without a forecast", () => {
+  for (const remaining of [8, 9, 10, 12]) {
+    for (const rate of [null, 20]) {
+      const plan = planWorkWindow({ snapshot: snapshot(remaining), burnRatePercentPerHour: rate, requestedMinutes: 30, now: NOW });
+      assert.equal(plan.decision, "PARK");
+      assert.equal(plan.admittedSegmentMinutes, 0);
+    }
+  }
+  const plan = planWorkWindow({ snapshot: snapshot(13), burnRatePercentPerHour: null, requestedMinutes: 30, now: NOW });
+  assert.equal(plan.decision, "CAUTION");
+});
+
+test("snapshot expiry starts at collection and respects earlier resets", () => {
+  const plan = (age: number, resetAt: string | null = null) => planWorkWindow({
+    snapshot: { ...snapshot(70), fetchedAt: new Date(NOW.getTime() - age * 1000).toISOString(), resetAt },
+    burnRatePercentPerHour: null, requestedMinutes: 30, now: NOW,
+  });
+  assert.equal(Date.parse(plan(85).validUntil), NOW.getTime() + 5000);
+  assert.equal(plan(90).decision, "WAIT");
+  assert.equal(plan(-1).decision, "WAIT");
+  const reset = new Date(NOW.getTime() + 65000).toISOString();
+  assert.equal(plan(0, reset).validUntil, reset);
+  assert.throws(() => plan(0, "bad date"), /reset timestamp/);
+});

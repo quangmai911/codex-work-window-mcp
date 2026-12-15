@@ -12,18 +12,18 @@
 
 ## v0.2 — Codex read-only provider
 
-- [ ] Implement `CodexAppServerQuotaProvider`
+- [x] Implement `CodexAppServerQuotaProvider`
 - [ ] Validate account/quota response schema
 - [ ] Fail closed on unsupported identity modes
-- [ ] Record quota samples without credentials
+- [x] Record quota samples without credentials
 - [ ] Derive burn rate from real observations
-- [ ] macOS acceptance test
+- [x] macOS acceptance test
 
 ## v0.3 — Work Window scheduler
 
-- [ ] Convert reset time into explicit park/resume recommendation
+- [x] Convert reset time into explicit park/resume recommendation
 - [ ] Add scheduler capability abstraction
-- [ ] Same-job resume targeting
+- [x] Same-job resume targeting
 - [ ] Early capacity recovery detection
 - [ ] No persistent background daemon
 
@@ -32,7 +32,7 @@
 - [ ] Configurable policy profiles
 - [ ] `normal`, `conservative`, `overnight` profiles
 - [ ] Git cleanliness/reversibility hints
-- [ ] Test-result checkpoint fields
+- [x] Test-result checkpoint fields
 - [ ] Safe destructive-operation gate
 
 ## v1.0 — Production candidate
